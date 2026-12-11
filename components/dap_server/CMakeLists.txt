@@ -1,0 +1,30 @@
+idf_component_register(
+    SRCS
+        "dap_server.c"
+        "dap_wifi.c"
+        "dap_http.c"
+        "dap_led.c"
+        "dap_rgb_led.c"
+    INCLUDE_DIRS
+        "include"
+    PRIV_INCLUDE_DIRS
+        "."
+    REQUIRES
+        dap_library
+        dap_player
+        dap_playback
+        esp_board_manager
+        esp_codec_dev
+        esp_common
+        esp_event
+        esp_http_server
+        esp_netif
+        esp_wifi
+        freertos
+        led_strip
+        nvs_flash
+    PRIV_REQUIRES
+        heap
+        esp_driver_ledc
+        esp_driver_gpio
+)

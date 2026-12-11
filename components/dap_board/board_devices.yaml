@@ -1,0 +1,66 @@
+# Devices Configuration for ESP32-S3-DevKitC-1
+#
+# Source: ESP32-S3-DevKitC-1 v1.1 user guide
+# Reference: https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html
+#
+devices:
+  # ---------- On-board WS2812 addressable RGB LED ----------
+  # GPIO38 on board v1.1 (current); v1.0 boards drive it on GPIO48
+  - name: led_strip
+    chip: ws2812
+    type: led_strip
+    sub_type: rmt
+    version: 1.0.0
+    config:
+      strip_gpio_num: 48
+      max_leds: 1
+      led_model: LED_MODEL_WS2812
+      color_component_format: LED_STRIP_COLOR_COMPONENT_FMT_GRB
+      invert_out: false
+      rmt:
+        clk_src: RMT_CLK_SRC_DEFAULT
+        resolution_hz: 10000000
+        mem_block_symbols: 0
+        with_dma: false
+
+  # ---------- BOOT button (GPIO0, active-low, strapping) ----------
+  - name: boot_button
+    type: button
+    sub_type: gpio
+    version: default
+    config:
+      active_level: 0
+      enable_power_save: false
+      disable_pull: false
+      long_press_time: 2000
+      short_press_time: 100
+    peripherals:
+      - gpio_name: gpio_boot_button
+  
+  - name: audio_out
+    chip: internal 
+    type: audio_codec
+    config:
+      adc_enabled: false
+      dac_enabled: true
+      sys_cfg:
+        is_master: true
+        no_mclk: true
+    peripherals:
+      - i2s_name: i2s_output
+        clk_src: 0
+
+  - name: sd_card
+    type: fs_fat
+    sub_type: sdmmc
+    config:
+      mount_point: "/sdcard"
+      vfs_config: 
+        format_if_mount_failed: false
+      sub_config:
+        slot_flags: SDMMC_SLOT_FLAG_INTERNAL_PULLUP
+        bus_width: 1
+        pins:
+          cmd: 4
+          clk: 5
+          d0: 6
