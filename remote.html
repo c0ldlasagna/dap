@@ -47,6 +47,7 @@
     button:active { transform:translateY(1px); }
     button:disabled { cursor:wait; opacity:.55; }
     .secondary { background:var(--panel-2); border-color:var(--line); color:var(--text); }
+    .danger { background:rgba(255,139,145,.08); border-color:rgba(255,139,145,.38); color:var(--danger); }
     .grid { display:grid; grid-template-columns:minmax(0, 1.55fr) minmax(260px, .85fr); gap:18px; }
     .panel { background:linear-gradient(155deg, rgba(24,33,44,.96), rgba(17,24,33,.98)); border:1px solid var(--line); border-radius:17px; box-shadow:var(--shadow); overflow:hidden; }
     .panel-head { padding:19px 20px 14px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
@@ -68,6 +69,24 @@
     .track-path { display:block; color:var(--muted); font-size:11px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-top:2px; }
     .format { color:var(--accent); border:1px solid rgba(121,224,202,.25); border-radius:6px; padding:3px 6px; font-size:10px; font-weight:800; }
     .side { display:flex; flex-direction:column; gap:18px; }
+    .local-body { padding:0 20px 18px; }
+    .local-clock { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+    .local-time { font-size:34px; line-height:1.1; font-weight:850; letter-spacing:-.055em; font-variant-numeric:tabular-nums; }
+    .local-zone { color:var(--accent); font-size:10px; font-weight:800; letter-spacing:.12em; white-space:nowrap; }
+    .local-date { color:var(--muted); font-size:12px; margin-top:6px; }
+    .weather-summary { display:flex; align-items:center; gap:14px; margin:18px 0 14px; padding-top:15px; border-top:1px solid var(--line); }
+    .weather-icon { width:48px; flex:0 0 48px; text-align:center; font-size:38px; line-height:1; }
+    .weather-temperature { font-size:31px; line-height:1; font-weight:850; letter-spacing:-.05em; font-variant-numeric:tabular-nums; }
+    .weather-description { color:var(--muted); font-size:12px; margin-top:5px; }
+    .weather-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+    .weather-metric { min-width:0; padding:9px 8px; border:1px solid var(--line); border-radius:9px; background:rgba(255,255,255,.02); }
+    .weather-metric span { display:block; color:var(--muted); font-size:9px; font-weight:750; letter-spacing:.06em; white-space:nowrap; }
+    .weather-metric strong { display:block; margin-top:4px; font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .weather-meta { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:11px; }
+    .weather-meta .status { min-height:18px; font-size:11px; }
+    .weather-attribution { color:#647386; font-size:10px; margin-top:8px; }
+    .weather-attribution a { color:var(--muted); text-decoration:underline; text-underline-offset:2px; }
+    .weather-refresh { padding:6px 9px; font-size:11px; line-height:1.2; }
     .volume-body { padding:6px 20px 22px; }
     .volume-readout { display:flex; justify-content:space-between; align-items:baseline; margin:7px 0 16px; }
     .volume-number { font-size:32px; font-weight:800; letter-spacing:-.05em; font-variant-numeric:tabular-nums; }
@@ -158,6 +177,41 @@
       </div>
 
       <aside class="side">
+        <section class="panel" aria-label="Depok local time and weather">
+          <div class="panel-head">
+            <div>
+              <h2>DEPOK · LOCAL CONDITIONS</h2>
+              <div class="muted small">West Java, Indonesia</div>
+            </div>
+            <button id="weatherRefreshButton" class="secondary weather-refresh" type="button" aria-label="Refresh weather">↻ Refresh</button>
+          </div>
+          <div class="local-body">
+            <div class="local-clock">
+              <div id="localTime" class="local-time">--:--:--</div>
+              <div class="local-zone">WIB · UTC+7</div>
+            </div>
+            <div id="localDate" class="local-date">Loading local date…</div>
+
+            <div class="weather-summary">
+              <div id="weatherIcon" class="weather-icon" aria-hidden="true">⛅</div>
+              <div>
+                <div id="weatherTemperature" class="weather-temperature">--°C</div>
+                <div id="weatherDescription" class="weather-description">Fetching current conditions…</div>
+              </div>
+            </div>
+
+            <div class="weather-metrics">
+              <div class="weather-metric"><span>FEELS LIKE</span><strong id="weatherFeelsLike">--°C</strong></div>
+              <div class="weather-metric"><span>HUMIDITY</span><strong id="weatherHumidity">--%</strong></div>
+              <div class="weather-metric"><span>WIND</span><strong id="weatherWind">-- km/h</strong></div>
+            </div>
+            <div class="weather-meta">
+              <div id="weatherStatus" class="status" role="status" aria-live="polite">Waiting for weather data…</div>
+            </div>
+            <div class="weather-attribution">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>.</div>
+          </div>
+        </section>
+
         <section class="panel">
           <div class="panel-head"><h2>OUTPUT VOLUME</h2><span class="muted small">Codec</span></div>
           <div class="volume-body">
@@ -216,9 +270,18 @@
             <div id="playStatus" class="status" style="margin-top:13px">Playback is managed by the ESP32.</div>
           </div>
         </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>SYSTEM DIAGNOSTICS</h2><span class="muted small">Task watchdog</span></div>
+          <div class="now-body">
+            <div class="muted small">Run a deliberate Task Watchdog Timer (TWDT) timeout test. Playback and network services may be interrupted if the watchdog is configured to panic and reset the device.</div>
+            <button id="watchdogTestButton" class="danger" type="button" disabled style="width:100%;margin-top:14px">Trigger watchdog test</button>
+            <div id="watchdogStatus" class="status" role="status" aria-live="polite" style="margin-top:12px">Connect to enable the watchdog test.</div>
+          </div>
+        </section>
       </aside>
     </section>
-    <div class="footer">The page runs on this laptop. The ESP32 provides only the HTTP API.</div>
+    <div class="footer">Local time is rendered in the browser. Depok weather is fetched directly from the Open-Meteo API; playback and device settings use the ESP32 HTTP API.</div>
   </main>
 
   <script>
@@ -236,6 +299,8 @@
     const selectedTitle = $('selectedTitle');
     const selectedPath = $('selectedPath');
     const playStatus = $('playStatus');
+    const watchdogTestButton = $('watchdogTestButton');
+    const watchdogStatus = $('watchdogStatus');
     const playbackState = $('playbackState');
     const rewindButton = $('rewindButton');
     const playPauseButton = $('playPauseButton');
@@ -257,6 +322,14 @@
     const PEQ_COUNT = 12;
     const PEQ_DEFAULT_FREQUENCIES = [31, 50, 80, 125, 250, 500, 1000, 2000, 4000, 8000, 12000, 16000];
     const peqControls = [];
+    const weatherRefreshButton = $('weatherRefreshButton');
+    const weatherStatus = $('weatherStatus');
+    const DEPOK_TIME_ZONE = 'Asia/Jakarta';
+    const DEPOK_WEATHER_URL = 'https://api.open-meteo.com/v1/forecast'
+      + '?latitude=-6.40&longitude=106.82'
+      + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day'
+      + '&temperature_unit=celsius&wind_speed_unit=kmh&timezone=Asia%2FJakarta';
+    const WEATHER_REFRESH_MS = 15 * 60 * 1000;
 
     let apiBase = '';
     let tracks = [];
@@ -273,6 +346,89 @@
     try {
       addressInput.value = localStorage.getItem('dap-esp-address') || '';
     } catch (_) { /* localStorage may be unavailable for file:// pages. */ }
+
+    const clockTimeFormatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: DEPOK_TIME_ZONE,
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    });
+    const clockDateFormatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: DEPOK_TIME_ZONE,
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    });
+    const weatherTimeFormatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: DEPOK_TIME_ZONE,
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    });
+
+    function updateDepokClock() {
+      const now = new Date();
+      $('localTime').textContent = clockTimeFormatter.format(now);
+      $('localDate').textContent = clockDateFormatter.format(now);
+    }
+
+    function describeWeather(code, isDay) {
+      if (code === 0) return { label: isDay ? 'Clear sky' : 'Clear night', icon: isDay ? '☀️' : '🌙' };
+      if (code === 1) return { label: 'Mainly clear', icon: isDay ? '🌤️' : '🌙' };
+      if (code === 2) return { label: 'Partly cloudy', icon: '⛅' };
+      if (code === 3) return { label: 'Overcast', icon: '☁️' };
+      if (code === 45 || code === 48) return { label: 'Fog', icon: '🌫️' };
+      if ([51, 53, 55, 56, 57].includes(code)) return { label: 'Drizzle', icon: '🌦️' };
+      if ([61, 63, 65, 66, 67].includes(code)) return { label: 'Rain', icon: '🌧️' };
+      if ([71, 73, 75, 77, 85, 86].includes(code)) return { label: 'Snow', icon: '🌨️' };
+      if ([80, 81, 82].includes(code)) return { label: 'Rain showers', icon: '🌦️' };
+      if ([95, 96, 99].includes(code)) return { label: 'Thunderstorm', icon: '⛈️' };
+      return { label: 'Conditions unavailable', icon: '🌡️' };
+    }
+
+    let weatherLoading = false;
+    async function loadDepokWeather() {
+      if (weatherLoading) return;
+      weatherLoading = true;
+      weatherRefreshButton.disabled = true;
+      weatherRefreshButton.textContent = 'Loading…';
+      setStatus(weatherStatus, 'Updating weather…');
+
+      try {
+        const response = await fetch(DEPOK_WEATHER_URL, {
+          method: 'GET',
+          cache: 'no-store',
+          headers: { 'Accept': 'application/json' }
+        });
+        if (!response.ok) throw new Error(`Weather service returned HTTP ${response.status}.`);
+
+        const payload = await response.json();
+        const current = payload && payload.current;
+        if (!current || !Number.isFinite(Number(current.temperature_2m)) ||
+            !Number.isFinite(Number(current.apparent_temperature)) ||
+            !Number.isFinite(Number(current.relative_humidity_2m)) ||
+            !Number.isFinite(Number(current.wind_speed_10m)) ||
+            !Number.isFinite(Number(current.weather_code))) {
+          throw new Error('Weather service returned incomplete current conditions.');
+        }
+
+        const conditions = describeWeather(Number(current.weather_code), Number(current.is_day) === 1);
+        $('weatherIcon').textContent = conditions.icon;
+        $('weatherTemperature').textContent = `${Math.round(Number(current.temperature_2m))}°C`;
+        $('weatherDescription').textContent = conditions.label;
+        $('weatherFeelsLike').textContent = `${Math.round(Number(current.apparent_temperature))}°C`;
+        $('weatherHumidity').textContent = `${Math.round(Number(current.relative_humidity_2m))}%`;
+        $('weatherWind').textContent = `${Number(current.wind_speed_10m).toFixed(1)} km/h`;
+
+        const observationTime = current.time ? new Date(current.time) : null;
+        const observationLabel = observationTime && !Number.isNaN(observationTime.getTime())
+          ? `Model time ${weatherTimeFormatter.format(observationTime)} WIB`
+          : 'Current model conditions';
+        setStatus(weatherStatus, observationLabel, 'good');
+      } catch (error) {
+        console.warn('Depok weather update failed:', error);
+        setStatus(weatherStatus, 'Weather unavailable. Check the browser internet connection.', 'bad');
+        $('weatherDescription').textContent = 'Unable to load current conditions';
+      } finally {
+        weatherLoading = false;
+        weatherRefreshButton.disabled = false;
+        weatherRefreshButton.textContent = '↻ Refresh';
+      }
+    }
 
     function setStatus(element, message, kind = '') {
       element.textContent = message;
@@ -374,6 +530,7 @@
         renderTracks();
         searchInput.disabled = false;
         refreshButton.disabled = false;
+        watchdogTestButton.disabled = false;
         setStatus(connectionStatus, `Connected to ${apiBase} · ${tracks.length} tracks indexed.`, 'good');
       } catch (error) {
         setStatus(connectionStatus, error.message, 'bad');
@@ -764,6 +921,7 @@
         searchInput.disabled = true;
         refreshButton.disabled = true;
         volumeSlider.disabled = true;
+        watchdogTestButton.disabled = true;
         rgbPicker.disabled = true;
         rgbLoadButton.disabled = true;
         rgbSaveButton.disabled = true;
@@ -852,11 +1010,44 @@
       return volumeRequest;
     }
 
+    async function triggerWatchdogTest() {
+      if (!apiBase) {
+        setStatus(watchdogStatus, 'Connect to the ESP32 first.', 'bad');
+        return;
+      }
+
+      const confirmed = window.confirm(
+        'This deliberately causes a Task Watchdog Timer timeout. ' +
+        'If TWDT panic/reset is enabled, the ESP32 will restart and interrupt playback. Continue?'
+      );
+      if (!confirmed) return;
+
+      watchdogTestButton.disabled = true;
+      setStatus(watchdogStatus, 'Scheduling watchdog test…');
+      try {
+        const data = await api('/api/watchdog/test', { method: 'POST' });
+        if (data.status !== 'scheduled' || data.watchdog !== 'TWDT') {
+          throw new Error('ESP32 returned an unexpected watchdog-test response.');
+        }
+        setStatus(
+          watchdogStatus,
+          `TWDT test scheduled. Expected timeout window: ${Math.ceil(Number(data.test_window_ms) / 1000)} s. Check the serial monitor.`,
+          'bad'
+        );
+      } catch (error) {
+        setStatus(watchdogStatus, error.message, 'bad');
+      } finally {
+        watchdogTestButton.disabled = !apiBase;
+      }
+    }
+
     $('connectForm').addEventListener('submit', event => {
       event.preventDefault();
       connect();
     });
     refreshButton.addEventListener('click', () => loadLibrary().catch(() => {}));
+    weatherRefreshButton.addEventListener('click', loadDepokWeather);
+    watchdogTestButton.addEventListener('click', triggerWatchdogTest);
     searchInput.addEventListener('input', renderTracks);
     rewindButton.addEventListener('click', () => sendPlaybackAction('rewind'));
     playPauseButton.addEventListener('click', () => sendPlaybackAction('toggle'));
@@ -970,6 +1161,11 @@
     window.setInterval(() => {
       if (apiBase) loadPlaybackStatus(true).catch(() => {});
     }, 1000);
+    updateDepokClock();
+    window.setInterval(updateDepokClock, 1000);
+    loadDepokWeather();
+    window.setInterval(loadDepokWeather, WEATHER_REFRESH_MS);
+
     if (addressInput.value) connect(addressInput.value);
   </script>
 </body>

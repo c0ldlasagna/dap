@@ -11,8 +11,8 @@ idf_component_register(
         "."
     REQUIRES
         dap_library
-        dap_player
         dap_playback
+        dap_player
         esp_board_manager
         esp_codec_dev
         esp_common
@@ -24,7 +24,7 @@ idf_component_register(
         led_strip
         nvs_flash
     PRIV_REQUIRES
-        heap
+        esp_system
         esp_driver_ledc
         esp_driver_gpio
 )

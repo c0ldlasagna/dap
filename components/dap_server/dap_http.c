@@ -14,7 +14,12 @@
 #include "esp_http_server.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "nvs.h"
+#include "sdkconfig.h"
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "dap_library.h"
 #include "dap_player.h"
@@ -60,6 +65,140 @@ static esp_codec_dev_handle_t s_output_codec;
 static int s_output_volume = 100;
 static bool s_eq_settings_saved;
 static bool s_eq_restore_attempted;
+
+static void set_cors_headers(httpd_req_t *req);
+static esp_err_t send_json_error(httpd_req_t *req, const char *status, const char *message);
+
+/* A test-only worker is used so the HTTP server task can return the HTTP
+ * response before the watchdog timeout is deliberately allowed to occur. */
+static portMUX_TYPE s_wdt_test_mux = portMUX_INITIALIZER_UNLOCKED;
+static bool s_wdt_test_active;
+
+#if defined(CONFIG_ESP_TASK_WDT_TIMEOUT_S) && (CONFIG_ESP_TASK_WDT_TIMEOUT_S > 0)
+#define DAP_WDT_TEST_WAIT_MS \
+    (((uint32_t)CONFIG_ESP_TASK_WDT_TIMEOUT_S * 1000U) + 1500U)
+#else
+/* Fallback for projects whose TWDT is initialized at runtime. Ensure that
+ * this exceeds the actual runtime-configured TWDT timeout. */
+#define DAP_WDT_TEST_WAIT_MS 15000U
+#endif
+#define DAP_WDT_TEST_RESPONSE_DELAY_MS 500U
+#define DAP_WDT_TEST_TASK_STACK_SIZE 3072U
+#define DAP_WDT_TEST_TASK_PRIORITY 5U
+
+static bool watchdog_test_claim(void)
+{
+    bool claimed = false;
+
+    portENTER_CRITICAL(&s_wdt_test_mux);
+    if (!s_wdt_test_active) {
+        s_wdt_test_active = true;
+        claimed = true;
+    }
+    portEXIT_CRITICAL(&s_wdt_test_mux);
+
+    return claimed;
+}
+
+static void watchdog_test_release(void)
+{
+    portENTER_CRITICAL(&s_wdt_test_mux);
+    s_wdt_test_active = false;
+    portEXIT_CRITICAL(&s_wdt_test_mux);
+}
+
+static void watchdog_test_task(void *arg)
+{
+    (void)arg;
+
+    /* Give the HTTPD task time to send the acknowledgement first. */
+    vTaskDelay(pdMS_TO_TICKS(DAP_WDT_TEST_RESPONSE_DELAY_MS));
+
+    esp_err_t ret = esp_task_wdt_add(NULL);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG,
+                 "Could not subscribe watchdog test task to TWDT: %s",
+                 esp_err_to_name(ret));
+        watchdog_test_release();
+        vTaskDelete(NULL);
+        return;
+    }
+
+    ESP_LOGW(TAG,
+             "Manual TWDT test started. This task will not feed the watchdog for %u ms.",
+             (unsigned int)DAP_WDT_TEST_WAIT_MS);
+
+    /* Deliberately remain blocked beyond the configured TWDT timeout. This
+     * yields CPU time to all other tasks while still missing this task's WDT
+     * deadline. With CONFIG_ESP_TASK_WDT_PANIC enabled, the panic handler
+     * should reset the ESP32. Otherwise, TWDT reports the timeout and this
+     * task cleans itself up after the test window. */
+    vTaskDelay(pdMS_TO_TICKS(DAP_WDT_TEST_WAIT_MS));
+
+    ret = esp_task_wdt_delete(NULL);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Could not unsubscribe watchdog test task: %s",
+                 esp_err_to_name(ret));
+    } else {
+        ESP_LOGW(TAG,
+                 "TWDT test window elapsed without a panic reset. "
+                 "Check CONFIG_ESP_TASK_WDT_PANIC and the runtime TWDT timeout.");
+    }
+
+    watchdog_test_release();
+    vTaskDelete(NULL);
+}
+
+static esp_err_t watchdog_test_post_handler(httpd_req_t *req)
+{
+    set_cors_headers(req);
+
+    /* status() distinguishes an initialized TWDT (ESP_OK or ESP_ERR_NOT_FOUND)
+     * from a TWDT that has never been initialized (ESP_ERR_INVALID_STATE). */
+    esp_err_t wdt_status = esp_task_wdt_status(NULL);
+    if (wdt_status == ESP_ERR_INVALID_STATE) {
+        return send_json_error(
+            req, "503 Service Unavailable",
+            "Task watchdog is not initialized. Enable and initialize TWDT first.");
+    }
+    if (wdt_status != ESP_OK && wdt_status != ESP_ERR_NOT_FOUND) {
+        ESP_LOGE(TAG, "Could not query Task WDT state: %s", esp_err_to_name(wdt_status));
+        return send_json_error(req, "500 Internal Server Error",
+                               "Could not query Task Watchdog state");
+    }
+
+    if (!watchdog_test_claim()) {
+        return send_json_error(req, "409 Conflict",
+                               "A watchdog test is already running");
+    }
+
+    BaseType_t task_ret = xTaskCreate(
+        watchdog_test_task,
+        "dap_wdt_test",
+        DAP_WDT_TEST_TASK_STACK_SIZE,
+        NULL,
+        DAP_WDT_TEST_TASK_PRIORITY,
+        NULL);
+    if (task_ret != pdPASS) {
+        watchdog_test_release();
+        ESP_LOGE(TAG, "Could not create watchdog test task");
+        return send_json_error(req, "500 Internal Server Error",
+                               "Could not create watchdog test task");
+    }
+
+    char response[160];
+    int length = snprintf(
+        response, sizeof(response),
+        "{\"status\":\"scheduled\",\"watchdog\":\"TWDT\",\"test_window_ms\":%u}",
+        (unsigned int)DAP_WDT_TEST_WAIT_MS);
+    if (length < 0 || (size_t)length >= sizeof(response)) {
+        return ESP_FAIL;
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, response, (size_t)length);
+}
 
 static esp_codec_dev_handle_t get_output_codec(void)
 {
@@ -1391,10 +1530,12 @@ static esp_err_t register_handler(const httpd_uri_t *uri)
 {
     esp_err_t ret = httpd_register_uri_handler(s_http_server, uri);
     if (ret != ESP_OK) {
+        const char *method_name = "UNKNOWN";
+        if (uri->method == HTTP_GET) method_name = "GET";
+        else if (uri->method == HTTP_POST) method_name = "POST";
+        else if (uri->method == HTTP_OPTIONS) method_name = "OPTIONS";
         ESP_LOGE(TAG, "Failed to register %s %s: %s",
-                 uri->method == HTTP_GET ? "GET" : "POST",
-                 uri->uri,
-                 esp_err_to_name(ret));
+                 method_name, uri->uri, esp_err_to_name(ret));
     }
     return ret;
 }
@@ -1408,7 +1549,7 @@ esp_err_t dap_http_start(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.stack_size = 4096;
-    config.max_uri_handlers = 20;
+    config.max_uri_handlers = 24;
     config.recv_wait_timeout = 10;
     config.send_wait_timeout = 10;
     config.lru_purge_enable = true;
@@ -1449,6 +1590,8 @@ esp_err_t dap_http_start(void)
         { .uri = "/api/eq", .method = HTTP_GET, .handler = eq_get_handler, .user_ctx = NULL },
         { .uri = "/api/eq", .method = HTTP_POST, .handler = eq_post_handler, .user_ctx = NULL },
         { .uri = "/api/eq", .method = HTTP_OPTIONS, .handler = options_handler, .user_ctx = NULL },
+        { .uri = "/api/watchdog/test", .method = HTTP_POST, .handler = watchdog_test_post_handler, .user_ctx = NULL },
+        { .uri = "/api/watchdog/test", .method = HTTP_OPTIONS, .handler = options_handler, .user_ctx = NULL },
     };
 
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); ++i) {
