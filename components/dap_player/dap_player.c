@@ -35,6 +35,7 @@
 
 #define OUTPUT_SAMPLE_RATE  44100
 #define GMF_TASK_TIMEOUT_MS 10000
+#define PREGAIN -30
 
 #define PIPELINE_FINISHED_BIT BIT(0)
 #define PIPELINE_ERROR_BIT    BIT(1)
@@ -227,7 +228,7 @@ esp_gmf_err_t dap_player_init(void)
         return gmf_ret;
     }
 
-    gmf_ret = esp_gmf_audio_param_set_alc_gain(alc_el, -30);
+    gmf_ret = esp_gmf_audio_param_set_alc_gain(alc_el, PREGAIN);
     if (gmf_ret != ESP_GMF_ERR_OK) {
         ESP_LOGE(TAG, "Failed to set ALC gain: 0x%x", (unsigned int)gmf_ret);
         return gmf_ret;
@@ -789,7 +790,7 @@ esp_gmf_err_t dap_player_set_eq_enabled(bool enabled)
         return ESP_GMF_ERR_INVALID_ARG;
     }
 
-    const int new_alc_gain_db = -40 - (int)required_headroom_db;
+    const int new_alc_gain_db = PREGAIN - (int)required_headroom_db;
     esp_gmf_err_t ret = esp_gmf_audio_param_set_alc_gain(alc_el, new_alc_gain_db);
     if (ret != ESP_GMF_ERR_OK) {
         ESP_LOGE(TAG, "Failed to update ALC gain for EQ state: 0x%x", (unsigned int)ret);
